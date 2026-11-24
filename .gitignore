@@ -1,0 +1,9 @@
+/data/
+/results/
+/_targets/
+/renv/library/
+/renv/staging/
+/.venv/
+/.Rhistory
+/.Renviron
+**/__pycache__/

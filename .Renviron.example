@@ -1,0 +1,9 @@
+# Deixa la línia comentada perquè run_hpc.R ajusti els workers a la reserva de Slurm.
+# Descomenta-la per fixar un valor. Amb 50 workers calen 51 CPU en un sol node.
+# AGRIFUTURES_WORKERS="${AGRIFUTURES_WORKERS:-50}"
+
+# Anys de BOKU processats alhora durant l'adquisició.
+AGRIFUTURES_OBS_WORKERS="${AGRIFUTURES_OBS_WORKERS:-1}"
+
+# Memòria de treball de Terra en GB per procés.
+AGRIFUTURES_TERRA_GB="${AGRIFUTURES_TERRA_GB:-0.75}"
