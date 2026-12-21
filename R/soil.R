@@ -1,4 +1,14 @@
 prepare_soil <- function(files, grid) {
+  expected <- soil_paths()
+  # File targets can reload paths without the names assigned by soil_paths().
+  if (is.null(names(files))) {
+    names(files) <- names(expected)[match(basename(files), basename(expected))]
+  }
+  files <- files[names(expected)]
+  if (anyNA(files)) {
+    stop("Falten els ràsters de sòl següents ", paste(basename(expected[is.na(files)]), collapse = ", "))
+  }
+
   configure_terra_worker()
   template <- terra::rast(grid)
   depth_source <- terra::rast(files[["depth"]])

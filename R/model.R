@@ -1,10 +1,28 @@
 read_eu_crops <- function(workbook, lookup) {
-  crops <- agrifutures::read_crops_table(workbook, rows = 153, lan = "cat")
-  rows <- match(lookup$agrifutures_id, crops$id_cultiu)
-  if (anyNA(rows) || !identical(as.character(crops$Nom_sencer[rows]), lookup$source_name)) {
-    stop("Les files de la taula AgriFutures no coincideixen amb els cultius configurats.")
+  profile_names <- unique(lookup$source_name)
+  crops <- agrifutures::read_crops_table(workbook, rows = length(profile_names) + 1L, lan = "cat")
+  rows <- match(profile_names, crops$Nom_sencer)
+  if (anyNA(rows) || anyDuplicated(crops$Nom_sencer)) {
+    stop("La taula de perfils fusionats ha de contenir una fila per a cada cultiu configurat.")
   }
   crops[rows, ]
+}
+
+crop_output_layout <- function(lookup) {
+  groups <- split(seq_len(nrow(lookup)), factor(lookup$raster_name, levels = unique(lookup$raster_name)))
+  combined <- which(lengths(groups) > 1L)
+  representatives <- vapply(groups[combined], `[`, integer(1L), 1L)
+  list(groups = groups, combined = combined, nbr = c(paste0("class_", lookup$code), lookup$crop[representatives]))
+}
+
+crop_geofile_path <- function(directory, crop, scenario, model) {
+  file.path("results/geofiles", directory, paste0(crop, "_", scenario, "_", model, ".tif"))
+}
+
+crop_suitability_colors <- function(include_tie = FALSE) {
+  colors <- data.frame(value = 1:4, red = c(139, 81, 0, 128),
+                       green = c(0, 184, 255, 128), blue = c(0, 106, 255, 128), alpha = 255)
+  colors[seq_len(3L + include_tie), ]
 }
 
 model_row_blocks <- function(raster) {
@@ -13,8 +31,26 @@ model_row_blocks <- function(raster) {
   data.frame(row = starts, nrows = pmin(rows_per_block, terra::nrow(raster) - starts + 1L))
 }
 
-calculate_crop_block <- function(area, soil, climate, occupied, latitude, crops, lookup) {
-  result <- matrix(NA_real_, nrow = nrow(area), ncol = 2L * nrow(lookup))
+climate_classification_levels <- function(language) {
+  list(
+    winter_type = agrifutures::get_winter_types(language),
+    summer_type = agrifutures::get_summer_types(language),
+    humid_regime = agrifutures::get_humid_regimes(language)
+  )
+}
+
+classify_crop_cells <- function(crop, winter, summer, humidity) {
+  keys <- agrifutures::get_suitabilities("cat")
+  classes <- agrifutures::get_crop_suitability(
+    paste("winter", winter), paste("summer", summer), paste("humid", humidity), crop, keys
+  )
+  match(classes, unname(keys[c("not suitable", "suitable", "suitable with irrigation")]))
+}
+
+calculate_crop_block <- function(area, soil, climate, occupied, latitude, crops, layout, class_levels) {
+  nbr_columns <- length(layout$groups) + seq_along(layout$nbr)
+  class_columns <- length(layout$groups) + length(layout$nbr) + seq_along(class_levels)
+  result <- matrix(NA_real_, nrow = nrow(area), ncol = max(class_columns))
   if (!length(occupied)) return(result)
   # AgriFutures' climate classification uses matrix row operations that require at least two rows.
   model_rows <- rep_len(seq_along(occupied), max(2L, length(occupied)))
@@ -24,10 +60,10 @@ calculate_crop_block <- function(area, soil, climate, occupied, latitude, crops,
     tidytable::as_tidytable(values)
   })
   soil <- soil[model_rows, , drop = FALSE]
-  summer_names <- agrifutures::get_summer_types("cat")
+  summer_names <- class_levels$summer_type
   winter <- agrifutures::calc_winter_type(
     agrifutures::calc_winter_type_temps(clim$tmin, clim$tmax, clim$tminabs),
-    agrifutures::get_winter_types("cat")
+    class_levels$winter_type
   )
   summer <- agrifutures::calc_summer_type(
     agrifutures::calc_summer_type_temps(clim$tmin, clim$tmax, clim$tminabs), summer_names
@@ -45,20 +81,24 @@ calculate_crop_block <- function(area, soil, climate, occupied, latitude, crops,
     month_humidity = agrifutures::calc_month_humidity(clim$ppt, etp, soil_water),
     humid_idx = agrifutures::calc_humidity_index(clim$ppt, etp_year),
     rainwash = agrifutures::calc_rainwash_index(clim$ppt, etp),
-    humid_regimes = agrifutures::get_humid_regimes("cat")
+    humid_regimes = class_levels$humid_regime
   )
+  # The classifier drops unused factor levels in each block. Match labels to the full legend.
+  classes <- lapply(list(winter_type = winter$winter_type, summer_type = summer$summer_type,
+                         humid_regime = humid$humid_regime), function(values) {
+    as.character(values[seq_along(occupied)])
+  })
+  result[occupied, class_columns] <- do.call(cbind, Map(match, classes, class_levels))
   pef <- agrifutures::calc_effective_ppt(clim$ppt)
-  keys <- agrifutures::get_suitabilities("cat")
-  labels <- unname(keys[c("not suitable", "suitable", "suitable with irrigation")])
-  valid <- complete.cases(winter$winter_type, summer$summer_type, humid$humid_regime)[seq_along(occupied)]
+  valid <- complete.cases(classes)
 
-  for (i in seq_len(nrow(lookup))) {
-    selected <- which(valid & area[occupied, i] > 0)
+  for (i in seq_along(layout$groups)) {
+    strata <- layout$groups[[i]]
+    occupied_strata <- area[occupied, strata, drop = FALSE] > 0
+    selected <- which(valid & rowSums(occupied_strata, na.rm = TRUE) > 0L)
     if (!length(selected)) next
-    suitability <- agrifutures::get_crop_suitability(
-      paste("winter", as.character(winter$winter_type[selected])),
-      paste("summer", as.character(summer$summer_type[selected])),
-      paste("humid", as.character(humid$humid_regime[selected])), crops[i, ], keys
+    result[occupied[selected], i] <- classify_crop_cells(
+      crops[i, ], classes$winter_type[selected], classes$summer_type[selected], classes$humid_regime[selected]
     )
     nbr <- agrifutures::calc_nbr(
       crops[i, ], etp[selected, , drop = FALSE], pef[selected, , drop = FALSE],
@@ -66,8 +106,12 @@ calculate_crop_block <- function(area, soil, climate, occupied, latitude, crops,
       dif_theta = soil[selected, "porosity"], stony_rate = soil[selected, "stones_pct"],
       p_taw = grep("^soil p \\(", names(crops), value = TRUE)
     )
-    result[occupied[selected], 2L * i - 1L] <- match(suitability, labels)
-    result[occupied[selected], 2L * i] <- nbr
+    for (j in seq_along(strata)) {
+      cells <- which(occupied_strata[selected, j])
+      result[occupied[selected[cells]], nbr_columns[strata[j]]] <- nbr[cells]
+    }
+    combined <- match(i, layout$combined)
+    if (!is.na(combined)) result[occupied[selected], nbr_columns[ncol(area) + combined]] <- nbr
   }
   result
 }
@@ -90,22 +134,35 @@ calculate_crop_results <- function(climate_files, grid, soil_file, crop_area_fil
   climate_indexes <- split(tail(soil_indexes, 1L) + seq_len(terra::nlyr(climate)),
                            rep(climate_variables, each = 12L))
   blocks <- model_row_blocks(template)
+  class_levels <- climate_classification_levels("cat")
 
-  sink_dirs <- file.path("results/geofiles", c("crop_suitability", "crop_nbr"))
-  for (directory in sink_dirs) dir.create(directory, recursive = TRUE, showWarnings = FALSE)
-  names <- paste0("class_", lookup$code, "_", scenario, "_", model, ".tif")
-  paths <- as.vector(outer(sink_dirs, names, file.path))
+  layout <- crop_output_layout(lookup)
+  suitability_names <- names(layout$groups)
+  class_names <- paste0(names(class_levels), "_", scenario, "_", model, ".tif")
+  paths <- c(
+    crop_geofile_path("crop_suitability", suitability_names, scenario, model),
+    crop_geofile_path("crop_nbr", layout$nbr, scenario, model),
+    file.path(climate_classification_dir, class_names)
+  )
+  bands <- c(rep("crop_suitability", length(suitability_names)), rep("layer", length(layout$nbr)), names(class_levels))
+  datatypes <- ifelse(bands == "layer", "FLT4S", "INT1U")
+  for (directory in unique(dirname(paths))) dir.create(directory, recursive = TRUE, showWarnings = FALSE)
   temporary <- vapply(dirname(paths), function(directory) tempfile(tmpdir = directory, fileext = ".tif"), "")
-  writers <- lapply(paths, function(path) terra::rast(template))
+  writers <- lapply(bands, function(band) {
+    raster <- terra::rast(template)
+    names(raster) <- band
+    if (band == "crop_suitability") terra::coltab(raster) <- crop_suitability_colors()
+    raster
+  })
   open_writers <- logical(length(writers))
   on.exit({
     for (i in which(open_writers)) try(terra::writeStop(writers[[i]]), silent = TRUE)
     unlink(temporary)
   }, add = TRUE, after = FALSE)
   for (i in seq_along(writers)) {
-    datatype <- if (i %% 2L) "INT1U" else "FLT4S"
-    terra::writeStart(writers[[i]], temporary[i], overwrite = TRUE, datatype = datatype,
-                      gdal = c("COMPRESS=DEFLATE", "TILED=YES"))
+    options <- list(datatype = datatypes[i], gdal = c("COMPRESS=DEFLATE", "TILED=YES"))
+    if (bands[i] == "crop_suitability") options$NAflag <- 255
+    terra::writeStart(writers[[i]], temporary[i], overwrite = TRUE, wopt = options)
     open_writers[i] <- TRUE
   }
   terra::readStart(input)
@@ -128,7 +185,8 @@ calculate_crop_results <- function(climate_files, grid, soil_file, crop_area_fil
     soil_values <- values[relevant, soil_indexes, drop = FALSE]
     colnames(soil_values) <- soil_columns
     climate_values <- lapply(climate_indexes, function(index) values[relevant, index, drop = FALSE])
-    result <- calculate_crop_block(area_values, soil_values, climate_values, relevant, latitude, crops, lookup)
+    result <- calculate_crop_block(area_values, soil_values, climate_values, relevant, latitude, crops, layout,
+                                   class_levels)
     for (i in seq_along(writers)) terra::writeValues(writers[[i]], result[, i], row, nrows)
   }
   if (!has_complete) stop("Cap cel·la conreada disposa de clima i sòl complets.")
@@ -180,10 +238,19 @@ summarise_crop_stratum <- function(area, present, future, crop, scenario, model)
 
 summarise_crop_results <- function(crop_area_file, present_files, future_files, lookup, scenario, model) {
   crop_area <- terra::rast(crop_area_file)
+  stratum_files <- function(files, period, member) {
+    paths <- cbind(
+      crop_geofile_path("crop_suitability", lookup$raster_name, period, member),
+      crop_geofile_path("crop_nbr", paste0("class_", lookup$code), period, member)
+    )
+    if (!all(paths %in% files)) stop("Falten ràsters per als totals de ", period, " ", member)
+    paths
+  }
+  present <- stratum_files(present_files, "present", "observed")
+  future <- stratum_files(future_files, scenario, model)
   rows <- lapply(seq_len(nrow(lookup)), function(i) {
-    selected <- c(2L * i - 1L, 2L * i)
     area <- crop_area[[paste0("class_", lookup$code[i])]]
-    summarise_crop_stratum(area, present_files[selected], future_files[selected], lookup$crop[i], scenario, model)
+    summarise_crop_stratum(area, present[i, ], future[i, ], lookup$crop[i], scenario, model)
   })
   totals <- aggregate(. ~ crop + model + scenario, do.call(rbind, rows), sum)
   totals$unassessed_ha <- totals$area_ha - totals$area_assessed_ha

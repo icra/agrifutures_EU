@@ -1,0 +1,16 @@
+crop,original_profile_class,fused_profile_class,area_ha
+wheat,not assessed,not assessed,149895.22
+wheat,unsuitable,unsuitable,59442.86
+wheat,unsuitable,suitable under rainfed conditions,785.1
+wheat,suitable under rainfed conditions,suitable under rainfed conditions,24511962.27
+wheat,suitable with irrigation,suitable with irrigation,10718242.29
+maize,not assessed,not assessed,83713.24
+maize,unsuitable,unsuitable,1473980.79
+maize,suitable under rainfed conditions,suitable under rainfed conditions,8733340.36
+maize,suitable with irrigation,suitable with irrigation,7809997.94
+barley,not assessed,not assessed,40003.17
+barley,unsuitable,unsuitable,1423.13
+barley,unsuitable,suitable under rainfed conditions,2763225.9
+barley,unsuitable,suitable with irrigation,294792.87
+barley,suitable under rainfed conditions,suitable under rainfed conditions,1215069.36
+barley,suitable with irrigation,suitable with irrigation,2898056.7

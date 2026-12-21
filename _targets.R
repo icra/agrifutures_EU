@@ -2,6 +2,7 @@ library(targets)
 
 tar_source(list.files("R", pattern = "[.]R$", full.names = TRUE))
 
+# agrifitures is a private package, contact the repository owner to get access to it
 tar_option_set(
   packages = c("agrifutures", "terra", "ncdf4"),
   imports = "agrifutures",
@@ -49,8 +50,9 @@ list(
     pattern = map(projection_job), format = "file", iteration = "list"
   ),
 
-  tar_target(crops_table_file, "data/cultius_Climes_Kc.xlsx", format = "file"),
+  tar_target(crops_table_file, crop_workbook, format = "file"),
   tar_target(crops_table, read_eu_crops(crops_table_file, crop_lookup)),
+  tar_target(climate_classification_legend, write_climate_classification_legend(), format = "file"),
   tar_target(
     present_results,
     calculate_crop_results(present, template_raster, soil, crop_area, crops_table, crop_lookup, "present", "observed"),
@@ -63,6 +65,13 @@ list(
       projection_id(projection_job), projection_job$model
     ),
     pattern = map(projected, projection_job), format = "file", iteration = "list"
+  ),
+  tar_target(ensemble_scenario, as.list(unique(vapply(projection_job, projection_id, ""))), iteration = "list"),
+  tar_target(ensemble_raster_legend, write_ensemble_raster_legend(climate_classification_legend), format = "file"),
+  tar_target(
+    ensemble_geofiles,
+    write_ensemble_geofiles(projection_results, ensemble_scenario, cmip_models, crop_lookup, ensemble_raster_legend),
+    pattern = map(ensemble_scenario), format = "file", iteration = "list"
   ),
   tar_target(
     summary_by_run,

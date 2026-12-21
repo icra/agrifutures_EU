@@ -1,0 +1,7 @@
+dataset,crop,exclusion_criterion,unsuitable_ha,pct_of_unsuitable_crop_area
+EUCROPMAP 2022 (EU-27 study area),wheat,summer,59442.86,100.0
+EUCROPMAP 2022 (EU-27 study area),maize,summer,1473749.36,99.984299
+EUCROPMAP 2022 (EU-27 study area),maize,winter and summer,231.43,0.015701
+EUCROPMAP 2022 (EU-27 study area),barley,summer,1423.13,100.0
+DUN-SIGPAC 2022 (Catalonia),maize,summer,14.519348,100.0
+RPG 2022 (Reims window),maize,summer,26.26,100.0

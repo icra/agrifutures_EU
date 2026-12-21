@@ -15,11 +15,15 @@ groups <- list(
   observed = download_observed, cmip6 = download_cmip6
 )
 selection <- commandArgs(trailingOnly = TRUE)
-if (!length(selection) || identical(selection, "all")) selection <- names(groups)
-if (length(setdiff(selection, names(groups)))) {
-  stop("Grups disponibles: ", paste(names(groups), collapse = ", "))
-}
-for (group in unique(selection)) {
-  files <- groups[[group]]()
-  message(group, ": ", length(files), " fitxers disponibles a data/")
+if (length(selection) == 2L && selection[1L] == "cmip6" && endsWith(selection[2L], ".nc")) {
+  message("Fitxer disponible a ", download_cmip6(selection[2L]))
+} else {
+  if (!length(selection) || identical(selection, "all")) selection <- names(groups)
+  if (length(setdiff(selection, names(groups)))) {
+    stop("Grups disponibles: ", paste(names(groups), collapse = ", "))
+  }
+  for (group in unique(selection)) {
+    files <- groups[[group]]()
+    message(group, ": ", length(files), " fitxers disponibles a data/")
+  }
 }

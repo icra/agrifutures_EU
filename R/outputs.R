@@ -2,6 +2,20 @@ projection_id <- function(job) {
   paste(job$experiment, job$period, sep = "-")
 }
 
+write_climate_classification_legend <- function() {
+  catalan <- climate_classification_levels("cat")
+  english <- climate_classification_levels("en")
+  legend <- do.call(rbind, lapply(names(catalan), function(variable) {
+    labels <- catalan[[variable]]
+    data.frame(variable, code = seq_along(labels), key = names(labels),
+               label_ca = unname(labels), label_en = unname(english[[variable]][names(labels)]))
+  }))
+  dir.create(climate_classification_dir, recursive = TRUE, showWarnings = FALSE)
+  path <- file.path(climate_classification_dir, "legend.csv")
+  utils::write.csv(legend, path, row.names = FALSE, fileEncoding = "UTF-8")
+  path
+}
+
 prepare_cmip_projection <- function(reference_paths, files, grid, job) {
   paths <- unlist(files, use.names = FALSE)
   use_normals <- function(experiment, period) {

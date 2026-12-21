@@ -1,18 +1,42 @@
-download_file <- function(url, path) {
-  if (file.exists(path) && file.size(path) > 0) return(path)
-  dir.create(dirname(path), showWarnings = FALSE, recursive = TRUE)
-  temporary <- tempfile(pattern = basename(path), tmpdir = dirname(path), fileext = ".part")
+download_destination_error <- function(path, detail) {
+  directory <- normalizePath(dirname(path), winslash = "/", mustWork = FALSE)
+  message <- paste0("No es pot escriure el fitxer ", basename(path), " a ", directory, ". ",
+                    "Comprova l'espai lliure, la quota i els permisos. ", detail)
+  stop(errorCondition(message, class = "download_destination_error"))
+}
+
+download_file <- function(url, path, validate = function(path) TRUE) {
+  usable <- function(file) isTRUE(file.size(file) > 0) && validate(file)
+  if (usable(path)) return(path)
+  directory <- dirname(path)
+  dir.create(directory, showWarnings = FALSE, recursive = TRUE)
+  if (!dir.exists(directory)) download_destination_error(path, "No es pot crear el directori.")
+
+  temporary <- tempfile(pattern = basename(path), tmpdir = directory, fileext = ".part")
   on.exit(unlink(temporary), add = TRUE)
+  if (!file.create(temporary)) download_destination_error(path, "No es pot crear el fitxer temporal.")
+
   handle <- curl::new_handle(failonerror = TRUE, connecttimeout = 30L, low_speed_limit = 1024L, low_speed_time = 90L)
   for (attempt in seq_len(3L)) {
-    result <- tryCatch(curl::curl_download(url, temporary, quiet = TRUE, handle = handle), error = identity)
-    if (!inherits(result, "error") && file.size(temporary) > 0) {
-      if (!file.rename(temporary, path) && !file.exists(path)) stop("No es pot desar ", path)
+    response <- tryCatch(curl::curl_fetch_disk(url, temporary, handle = handle), error = identity)
+    if (inherits(response, "error")) {
+      failure <- conditionMessage(response)
+      if (inherits(response, "curl_error_write_error") ||
+          grepl("^Failed to open file |Failed writing received data|Failure writing output to destination", failure)) {
+        download_destination_error(path, failure)
+      }
+      if (curl::handle_data(handle)$status_code %in% c(403L, 404L)) break
+    } else if (!isTRUE(file.size(temporary) > 0)) {
+      failure <- sprintf("Descàrrega buida (HTTP %d)", response$status_code)
+    } else if (!validate(temporary)) {
+      failure <- sprintf("Format del fitxer inesperat (HTTP %d)", response$status_code)
+    } else {
+      if (!usable(path) && !file.rename(temporary, path) && !usable(path)) {
+        download_destination_error(path, "No es pot desar el fitxer temporal amb el nom definitiu.")
+      }
       return(path)
     }
-    if (inherits(result, "error") && grepl("HTTP (403|404)|[ :](403|404)[ .:]", conditionMessage(result))) break
     if (attempt < 3L) Sys.sleep(attempt * 2L)
   }
-  if (inherits(result, "error")) stop(conditionMessage(result), " [", url, "]", call. = FALSE)
-  stop("Descàrrega buida: ", url, call. = FALSE)
+  stop(failure, " [", url, "]", call. = FALSE)
 }

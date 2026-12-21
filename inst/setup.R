@@ -1,16 +1,18 @@
-# Run from the root of agrifutures_EU. The crop workbook is an existing model input.
+# Run from the root of agrifutures_EU.
 source("R/hpc.R")
 read_project_environment()
+source("R/config.R")
 package <- Sys.getenv("AGRIFUTURES_PACKAGE", "../agrifutures")
-workbook <- Sys.getenv("AGRIFUTURES_CROP_TABLE", "../agrifutures_2100/data/cultius_Climes_Kc.xlsx")
-if (!file.exists(file.path(package, "DESCRIPTION"))) stop("Indica el paquet local amb AGRIFUTURES_PACKAGE.")
-destination <- "data/cultius_Climes_Kc.xlsx"
-if (!file.exists(destination)) {
-  if (!file.exists(workbook)) stop("Indica el fitxer de paràmetres amb AGRIFUTURES_CROP_TABLE.")
+if (!file.exists(crop_workbook)) stop("No s'ha trobat el fitxer de perfils fusionats: ", crop_workbook)
+if ("--copy-only" %in% commandArgs(trailingOnly = TRUE)) {
+  destination <- "data/cultius_Climes_Kc_fusionats.xlsx"
   dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
-  if (!file.copy(workbook, destination)) stop("No s'ha pogut copiar la taula de cultius.")
+  if (!file.exists(destination) && !file.copy(crop_workbook, destination)) {
+    stop("No s'ha pogut copiar la taula de cultius.")
+  }
+  quit(save = "no")
 }
-if ("--copy-only" %in% commandArgs(trailingOnly = TRUE)) quit(save = "no")
+if (!file.exists(file.path(package, "DESCRIPTION"))) stop("Indica el paquet local amb AGRIFUTURES_PACKAGE.")
 
 library_path <- .libPaths()[1L]
 if (file.access(library_path, 2L) != 0L) {
