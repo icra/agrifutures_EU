@@ -8,3 +8,4 @@
 /.Renviron
 **/__pycache__/
 *.docx
+*.pdf
